@@ -1,5 +1,6 @@
 package org.example.tests;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.qameta.allure.Allure;
 import org.example.api.BrowserRequest;
@@ -14,11 +15,13 @@ import org.junit.jupiter.api.Test;
 import org.openqa.selenium.support.ui.FluentWait;
 
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static com.codeborne.selenide.Selenide.closeWebDriver;
 import static org.junit.jupiter.api.Assertions.*;
 
 class ProductLifecycleUiTest extends StandUiTest {
+    private static final Duration CATALOG_TIMEOUT = Duration.ofSeconds(75);
     private final CompanyProducts company = new CompanyProducts();
     private final ModerationProducts moderation = new ModerationProducts();
     private final CatalogApi catalog = new CatalogApi();
@@ -45,13 +48,26 @@ class ProductLifecycleUiTest extends StandUiTest {
         assertAll("Опубликованная карточка " + product.id(),
                 () -> Allure.step("Проверить ответ сервера на публикацию",
                         () -> BrowserRequest.assertSuccess(ModerationProducts.PUBLISH, publicationStatus)),
-                () -> Allure.step("Проверить видимость и утверждённое описание через публичный API", () -> {
-                    awaitVisibility(product, true);
-                    JsonObject detail = catalog.detail(product.id());
-                    assertEquals(product.name(), detail.get("name").getAsString());
-                    assertEquals(approved, detail.get("description").getAsString());
-                }),
+                () -> Allure.step("Проверить видимость и утверждённое описание через публичный API",
+                        () -> assertPublishedData(product, approved)),
                 () -> withdraw(product));
+    }
+
+    private void assertPublishedData(TestProduct product, String approved) {
+        awaitVisibility(product, true);
+        AtomicReference<String> lastDescription = new AtomicReference<>();
+        new FluentWait<>(product).withTimeout(CATALOG_TIMEOUT).pollingEvery(Duration.ofSeconds(5))
+                .withMessage(() -> "В публичной карточке " + product.id() + " ожидалось описание «"
+                        + approved + "», получено «" + lastDescription.get() + "»")
+                .until(p -> {
+                    JsonObject detail = catalog.detail(p.id());
+                    assertEquals(p.id(), detail.get("id").getAsLong());
+                    assertEquals(p.name(), detail.get("name").getAsString());
+                    JsonElement value = detail.get("description");
+                    String actual = value == null || value.isJsonNull() ? null : value.getAsString();
+                    lastDescription.set(actual);
+                    return approved.equals(actual);
+                });
     }
 
     private void withdraw(TestProduct product) {
@@ -81,7 +97,7 @@ class ProductLifecycleUiTest extends StandUiTest {
     }
 
     private void awaitVisibility(TestProduct product, boolean expected) {
-        new FluentWait<>(product).withTimeout(Duration.ofSeconds(75)).pollingEvery(Duration.ofSeconds(2))
+        new FluentWait<>(product).withTimeout(CATALOG_TIMEOUT).pollingEvery(Duration.ofSeconds(2))
                 .withMessage("Ожидаемая видимость карточки " + product.id() + " в публичном поиске: " + expected)
                 .until(p -> isPublic(p) == expected);
     }
