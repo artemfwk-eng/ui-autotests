@@ -1,7 +1,13 @@
-name: GISP UI tests
+name: Автотесты каталога ГИСП
 
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Набор проверок
+        type: choice
+        options: [readonly, all, ui, api, legacy-sso]
+        default: readonly
 
 permissions:
   contents: read
@@ -16,39 +22,53 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - name: Check out the project
+      - name: Получить тесты
         uses: actions/checkout@v7
 
-      - name: Set up Java 21
+      - name: Подготовить Java 21
         uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
 
-      - name: Check required secrets
+      - name: Проверить адрес стенда
+        if: ${{ inputs.suite != 'legacy-sso' }}
         env:
-          GISP_LOGIN: ${{ secrets.GISP_LOGIN }}
-          GISP_PASSWORD: ${{ secrets.GISP_PASSWORD }}
+          GISP_BASE_URL: ${{ secrets.GISP_BASE_URL }}
         run: |
-          if [[ -z "$GISP_LOGIN" || -z "$GISP_PASSWORD" ]]; then
-            echo "::error::Add GISP_LOGIN and GISP_PASSWORD in Settings > Secrets and variables > Actions."
+          if [[ -z "$GISP_BASE_URL" ]]; then
+            echo "::error::Укажите GISP_BASE_URL в секретах GitHub Actions."
             exit 1
           fi
 
-      - name: Run UI tests
-        id: tests
+      - name: Запустить выбранные проверки
+        if: ${{ inputs.suite != 'legacy-sso' }}
+        env:
+          GISP_BASE_URL: ${{ secrets.GISP_BASE_URL }}
+          SUITE: ${{ inputs.suite }}
+        run: |
+          case "$SUITE" in
+            readonly) groups='(ui | api) & !lifecycle' ;;
+            all) groups='ui | api' ;;
+            ui|api) groups="$SUITE" ;;
+            *) exit 2 ;;
+          esac
+          mvn --batch-mode --no-transfer-progress "-Dgroups=$groups" -Dselenide.headless=true clean test
+
+      - name: Запустить прежнюю проверку входа по логину и паролю
+        if: ${{ inputs.suite == 'legacy-sso' }}
         env:
           GISP_LOGIN: ${{ secrets.GISP_LOGIN }}
           GISP_PASSWORD: ${{ secrets.GISP_PASSWORD }}
-        run: mvn --batch-mode --no-transfer-progress -Dselenide.headless=true clean test
+        run: mvn --batch-mode --no-transfer-progress -Dgroups=legacy-sso -Dselenide.headless=true clean test
 
-      - name: Generate the Allure report
+      - name: Собрать отчёт Allure
         if: ${{ !cancelled() && hashFiles('target/allure-results/*-result.json') != '' }}
         run: mvn --batch-mode --no-transfer-progress allure:report
 
-      - name: Upload reports and failure screenshots
-        if: ${{ !cancelled() && (steps.tests.outcome == 'success' || steps.tests.outcome == 'failure') }}
+      - name: Сохранить отчёты и снимки экрана
+        if: ${{ !cancelled() && hashFiles('target/surefire-reports/*') != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: gisp-ui-test-results-${{ github.run_number }}

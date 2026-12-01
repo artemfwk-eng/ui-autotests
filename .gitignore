@@ -46,3 +46,6 @@ build/
 .env
 .env.*
 !.env.example
+
+# Локальные учётные данные из прежней конфигурации
+/config/users.local.properties
