@@ -2,10 +2,14 @@ package org.example.pages.product;
 
 import com.codeborne.selenide.SelenideElement;
 import org.openqa.selenium.Keys;
+import org.openqa.selenium.support.ui.WebDriverWait;
+
+import java.time.Duration;
 
 import static com.codeborne.selenide.CollectionCondition.size;
 import static com.codeborne.selenide.Condition.*;
 import static com.codeborne.selenide.Selenide.$$;
+import static com.codeborne.selenide.WebDriverRunner.getWebDriver;
 
 final class ProductControls {
     private ProductControls() { }
@@ -15,10 +19,13 @@ final class ProductControls {
     }
 
     static void selectCheckbox(SelenideElement input) {
-        if (!input.should(exist).isSelected()) {
-            input.closest("label").shouldBe(visible).click();
-        }
-        input.shouldBe(checked);
+        new WebDriverWait(getWebDriver(), Duration.ofSeconds(15))
+                .withMessage("Флажок не сохранил выделение после обновления интерфейса")
+                .until(driver -> {
+                    if (input.should(exist).isSelected()) return true;
+                    input.closest("label").shouldBe(visible).click();
+                    return false;
+                });
     }
 
     static void choose(SelenideElement select, String label) {

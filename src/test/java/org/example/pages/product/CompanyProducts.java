@@ -143,8 +143,14 @@ public class CompanyProducts {
     }
 
     private void filterById(TestProduct product) {
-        $$("input[aria-label='ID продуктов']").filter(visible).first()
-                .setValue(Long.toString(product.id())).pressEnter();
+        SelenideElement input = $$("input[aria-label='ID продуктов']").filter(visible).first();
+        String id = Long.toString(product.id());
+        if (!input.has(value(id))) {
+            input.setValue(id).pressEnter();
+        }
+        // Новая карточка может быть видна ещё в прежней выдаче. Ждём обновления счётчика после фильтрации.
+        $$(".total-section").filter(visible).findBy(exactText("1 — 1 из 1")).shouldBe(visible);
+        row(product);
     }
 
     private SelenideElement row(TestProduct product) {
